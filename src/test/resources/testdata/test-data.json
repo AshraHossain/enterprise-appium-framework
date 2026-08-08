@@ -1,0 +1,9 @@
+{
+  "validEmail": "alice@example.com",
+  "validPassword": "10203040",
+  "invalidEmail": "wrong@example.com",
+  "invalidPassword": "wrongpassword",
+  "emptyEmail": "",
+  "emptyPassword": "",
+  "searchTerm": "WiFi"
+}

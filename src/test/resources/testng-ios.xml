@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+<suite name="iOS Test Suite" verbose="1" thread-count="1">
+
+    <listeners>
+        <listener class-name="com.qa.core.listeners.TestNGListener"/>
+        <listener class-name="com.qa.core.listeners.RetryTransformer"/>
+    </listeners>
+
+    <test name="iOS WDIO Tests">
+        <classes>
+            <class name="com.qa.runners.iOSTestRunner"/>
+        </classes>
+    </test>
+
+</suite>

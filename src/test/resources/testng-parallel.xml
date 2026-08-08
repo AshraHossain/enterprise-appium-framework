@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+
+<!--
+  Parallel Test Suite — runs scenarios across multiple devices simultaneously.
+  thread-count should match the number of devices defined in devices.json.
+  Each thread gets its own driver instance via ThreadLocal in DriverFactory.
+-->
+<suite name="Parallel Mobile Test Suite" verbose="1" thread-count="2" parallel="methods">
+
+    <listeners>
+        <listener class-name="com.qa.core.listeners.TestNGListener"/>
+        <listener class-name="com.qa.core.listeners.RetryTransformer"/>
+    </listeners>
+
+    <test name="Parallel Execution - All Platforms">
+        <classes>
+            <class name="com.qa.runners.ParallelTestRunner"/>
+        </classes>
+    </test>
+
+</suite>

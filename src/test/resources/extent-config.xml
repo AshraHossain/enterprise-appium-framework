@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extentreports>
+    <configuration>
+        <theme>DARK</theme>
+        <encoding>UTF-8</encoding>
+        <documentTitle>Enterprise Appium Framework - Test Report</documentTitle>
+        <reportName>Mobile Automation Results</reportName>
+        <timeStampFormat>MMM dd, yyyy HH:mm:ss</timeStampFormat>
+        <css></css>
+        <js></js>
+    </configuration>
+</extentreports>

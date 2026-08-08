@@ -1,0 +1,40 @@
+# Maven
+target/
+*.class
+*.jar
+*.war
+
+# IntelliJ
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# Reports (generated at runtime)
+reports/extent/
+reports/screenshots/
+logs/
+
+# Test artifacts
+*.apk
+*.ipa
+src/main/resources/apps/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Allure
+allure-results/
+allure-report/
+
+# Environment overrides (sensitive)
+src/main/resources/configs/local-*.properties
+
+# Node
+node_modules/
+npm-debug.log
+
+# Docker build artifacts
+.dockerignore

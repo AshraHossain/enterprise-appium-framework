@@ -1,0 +1,390 @@
+# =============================================================================
+# Enterprise Appium Framework — Azure Pipelines CI/CD
+# =============================================================================
+# Triggers on:
+#   - Push to main / develop
+#   - Pull requests to main
+#   - Scheduled nightly regression run
+#
+# Stages:
+#   1. Build & Validate      — compile, check dependencies
+#   2. Android Smoke Tests   — fast sanity check on emulator
+#   3. Android Regression    — full regression suite
+#   4. Publish Reports       — Allure + ExtentReports as pipeline artifacts
+#
+# Note: iOS stage requires a macOS agent with Xcode installed.
+# Uncomment the iOS stage when a macOS agent pool is available.
+# =============================================================================
+
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+      - release/*
+  paths:
+    exclude:
+      - README.md
+      - docs/*
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    exclude:
+      - README.md
+
+schedules:
+  - cron: "0 1 * * 1-5"       # Nightly Mon-Fri at 1:00 AM UTC
+    displayName: Nightly Regression
+    branches:
+      include:
+        - main
+    always: true
+
+# =============================================================================
+# VARIABLES
+# =============================================================================
+variables:
+  JAVA_VERSION: "21"
+  MAVEN_CACHE_FOLDER: $(Pipeline.Workspace)/.m2
+  MAVEN_OPTS: >-
+    -Dmaven.repo.local=$(MAVEN_CACHE_FOLDER)
+    -Xmx2048m
+    -XX:+TieredCompilation
+    -XX:TieredStopAtLevel=1
+  APPIUM_VERSION: "9.3.0"
+  ANDROID_AVD_NAME: "Pixel_7_API_34"
+  ANDROID_API_LEVEL: "34"
+  ANDROID_TARGET: "google_apis"
+  ANDROID_ARCH: "x86_64"
+
+# =============================================================================
+# STAGE 1: BUILD & VALIDATE
+# =============================================================================
+stages:
+  - stage: BuildAndValidate
+    displayName: "Build & Validate"
+    jobs:
+      - job: Build
+        displayName: "Compile & Dependency Check"
+        pool:
+          vmImage: "ubuntu-22.04"
+        steps:
+
+          - task: Cache@2
+            displayName: "Cache Maven Dependencies"
+            inputs:
+              key: '"maven" | "$(Agent.OS)" | **/pom.xml'
+              restoreKeys: '"maven" | "$(Agent.OS)"'
+              path: $(MAVEN_CACHE_FOLDER)
+
+          - task: JavaToolInstaller@0
+            displayName: "Install Java 21"
+            inputs:
+              versionSpec: "21"
+              jdkArchitectureOption: "x64"
+              jdkSourceOption: "PreInstalled"
+
+          - script: |
+              echo "Java Version:"
+              java -version
+              echo "Maven Version:"
+              mvn --version
+            displayName: "Verify Java & Maven"
+
+          - task: Maven@4
+            displayName: "Compile"
+            inputs:
+              mavenPomFile: "pom.xml"
+              goals: "compile"
+              options: "-B $(MAVEN_OPTS)"
+              publishJUnitResults: false
+
+          - task: Maven@4
+            displayName: "Validate Dependencies"
+            inputs:
+              mavenPomFile: "pom.xml"
+              goals: "dependency:analyze"
+              options: "-B $(MAVEN_OPTS)"
+              publishJUnitResults: false
+
+# =============================================================================
+# STAGE 2: ANDROID SMOKE TESTS
+# =============================================================================
+  - stage: AndroidSmokeTests
+    displayName: "Android Smoke Tests"
+    dependsOn: BuildAndValidate
+    condition: succeeded()
+    jobs:
+      - job: AndroidSmoke
+        displayName: "Android Smoke — Emulator"
+        timeoutInMinutes: 45
+        pool:
+          vmImage: "ubuntu-22.04"
+        steps:
+
+          - task: Cache@2
+            displayName: "Cache Maven Dependencies"
+            inputs:
+              key: '"maven" | "$(Agent.OS)" | **/pom.xml'
+              restoreKeys: '"maven" | "$(Agent.OS)"'
+              path: $(MAVEN_CACHE_FOLDER)
+
+          - task: JavaToolInstaller@0
+            displayName: "Install Java 21"
+            inputs:
+              versionSpec: "21"
+              jdkArchitectureOption: "x64"
+              jdkSourceOption: "PreInstalled"
+
+          # Install Node.js
+          - task: NodeTool@0
+            displayName: "Install Node.js 20"
+            inputs:
+              versionSpec: "20.x"
+
+          # Install Appium + UiAutomator2
+          - script: |
+              npm install -g appium@$(APPIUM_VERSION)
+              appium driver install uiautomator2
+              appium --version
+            displayName: "Install Appium $(APPIUM_VERSION)"
+
+          # Setup Android SDK
+          - script: |
+              echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
+                "emulator" \
+                "system-images;android-$(ANDROID_API_LEVEL);$(ANDROID_TARGET);$(ANDROID_ARCH)" \
+                "platforms;android-$(ANDROID_API_LEVEL)" \
+                "platform-tools"
+            displayName: "Install Android SDK Components"
+
+          # Create AVD
+          - script: |
+              echo "no" | $ANDROID_HOME/cmdline-tools/latest/bin/avdmanager create avd \
+                --force \
+                --name "$(ANDROID_AVD_NAME)" \
+                --package "system-images;android-$(ANDROID_API_LEVEL);$(ANDROID_TARGET);$(ANDROID_ARCH)" \
+                --device "pixel_7"
+            displayName: "Create AVD: $(ANDROID_AVD_NAME)"
+
+          # Start emulator in background
+          - script: |
+              nohup $ANDROID_HOME/emulator/emulator \
+                -avd $(ANDROID_AVD_NAME) \
+                -no-audio \
+                -no-window \
+                -gpu swiftshader_indirect \
+                -no-boot-anim \
+                -memory 2048 &
+
+              echo "Waiting for emulator to boot..."
+              $ANDROID_HOME/platform-tools/adb wait-for-device
+              timeout 300 bash -c 'until $ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | grep -q "1"; do sleep 5; echo "Still booting..."; done'
+              echo "Emulator booted successfully!"
+              $ANDROID_HOME/platform-tools/adb devices
+            displayName: "Start Android Emulator"
+
+          # Start Appium server
+          - script: |
+              nohup appium server \
+                --address 0.0.0.0 \
+                --port 4723 \
+                --base-path "/" \
+                --log-level warn \
+                --relaxed-security \
+                > $(Build.ArtifactStagingDirectory)/appium.log 2>&1 &
+
+              echo "Waiting for Appium to start..."
+              timeout 30 bash -c 'until curl -sf http://localhost:4723/status > /dev/null; do sleep 2; done'
+              echo "Appium is ready!"
+            displayName: "Start Appium Server"
+
+          # Run smoke tests
+          - task: Maven@4
+            displayName: "Run Android Smoke Tests"
+            inputs:
+              mavenPomFile: "pom.xml"
+              goals: "test"
+              options: >-
+                -Pandroid
+                -Dcucumber.filter.tags="@smoke"
+                -Dappium.server.url=http://localhost
+                -Dappium.server.port=4723
+                -B
+                $(MAVEN_OPTS)
+            continueOnError: true
+
+          # Publish Allure results
+          - task: PublishBuildArtifacts@1
+            displayName: "Publish Allure Results"
+            condition: always()
+            inputs:
+              pathToPublish: "target/allure-results"
+              artifactName: "allure-results-smoke"
+
+          # Publish ExtentReport
+          - task: PublishBuildArtifacts@1
+            displayName: "Publish ExtentReport"
+            condition: always()
+            inputs:
+              pathToPublish: "reports/extent"
+              artifactName: "extent-report-smoke"
+
+          # Publish Appium logs on failure
+          - task: PublishBuildArtifacts@1
+            displayName: "Publish Appium Logs"
+            condition: failed()
+            inputs:
+              pathToPublish: "$(Build.ArtifactStagingDirectory)/appium.log"
+              artifactName: "appium-logs"
+
+          # Publish TestNG reports
+          - task: PublishTestResults@2
+            displayName: "Publish TestNG Results"
+            condition: always()
+            inputs:
+              testResultsFormat: "JUnit"
+              testResultsFiles: "**/surefire-reports/*.xml"
+              mergeTestResults: true
+              testRunTitle: "Android Smoke Tests"
+
+# =============================================================================
+# STAGE 3: ANDROID REGRESSION (scheduled or manual)
+# =============================================================================
+  - stage: AndroidRegression
+    displayName: "Android Regression Tests"
+    dependsOn: AndroidSmokeTests
+    condition: and(succeeded(), eq(variables['Build.Reason'], 'Schedule'))
+    jobs:
+      - job: AndroidRegression
+        displayName: "Android Full Regression"
+        timeoutInMinutes: 120
+        pool:
+          vmImage: "ubuntu-22.04"
+        steps:
+
+          - task: Cache@2
+            displayName: "Cache Maven Dependencies"
+            inputs:
+              key: '"maven" | "$(Agent.OS)" | **/pom.xml'
+              restoreKeys: '"maven" | "$(Agent.OS)"'
+              path: $(MAVEN_CACHE_FOLDER)
+
+          - task: JavaToolInstaller@0
+            displayName: "Install Java 21"
+            inputs:
+              versionSpec: "21"
+              jdkArchitectureOption: "x64"
+              jdkSourceOption: "PreInstalled"
+
+          - task: NodeTool@0
+            displayName: "Install Node.js 20"
+            inputs:
+              versionSpec: "20.x"
+
+          - script: |
+              npm install -g appium@$(APPIUM_VERSION)
+              appium driver install uiautomator2
+            displayName: "Install Appium"
+
+          - script: |
+              echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
+                "emulator" \
+                "system-images;android-$(ANDROID_API_LEVEL);$(ANDROID_TARGET);$(ANDROID_ARCH)" \
+                "platforms;android-$(ANDROID_API_LEVEL)" \
+                "platform-tools"
+
+              echo "no" | $ANDROID_HOME/cmdline-tools/latest/bin/avdmanager create avd \
+                --force \
+                --name "$(ANDROID_AVD_NAME)" \
+                --package "system-images;android-$(ANDROID_API_LEVEL);$(ANDROID_TARGET);$(ANDROID_ARCH)" \
+                --device "pixel_7"
+
+              nohup $ANDROID_HOME/emulator/emulator \
+                -avd $(ANDROID_AVD_NAME) \
+                -no-audio -no-window \
+                -gpu swiftshader_indirect \
+                -no-boot-anim -memory 2048 &
+
+              $ANDROID_HOME/platform-tools/adb wait-for-device
+              timeout 300 bash -c 'until $ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | grep -q "1"; do sleep 5; done'
+
+              nohup appium server \
+                --address 0.0.0.0 --port 4723 --base-path "/" \
+                --log-level warn --relaxed-security > appium.log 2>&1 &
+
+              timeout 30 bash -c 'until curl -sf http://localhost:4723/status > /dev/null; do sleep 2; done'
+            displayName: "Setup Emulator + Appium"
+
+          - task: Maven@4
+            displayName: "Run Full Android Regression"
+            inputs:
+              mavenPomFile: "pom.xml"
+              goals: "test"
+              options: >-
+                -Pandroid
+                -Dcucumber.filter.tags="@regression or @smoke"
+                -Dappium.server.url=http://localhost
+                -Dappium.server.port=4723
+                -B
+                $(MAVEN_OPTS)
+            continueOnError: true
+
+          - task: PublishBuildArtifacts@1
+            displayName: "Publish Allure Results"
+            condition: always()
+            inputs:
+              pathToPublish: "target/allure-results"
+              artifactName: "allure-results-regression"
+
+          - task: PublishBuildArtifacts@1
+            displayName: "Publish ExtentReport"
+            condition: always()
+            inputs:
+              pathToPublish: "reports/extent"
+              artifactName: "extent-report-regression"
+
+          - task: PublishTestResults@2
+            displayName: "Publish TestNG Results"
+            condition: always()
+            inputs:
+              testResultsFormat: "JUnit"
+              testResultsFiles: "**/surefire-reports/*.xml"
+              mergeTestResults: true
+              testRunTitle: "Android Regression Tests"
+
+# =============================================================================
+# STAGE 4: iOS TESTS (macOS agent required — uncomment when available)
+# =============================================================================
+# - stage: iOSTests
+#   displayName: "iOS Tests (macOS)"
+#   dependsOn: BuildAndValidate
+#   condition: succeeded()
+#   jobs:
+#     - job: iOSSmoke
+#       displayName: "iOS Smoke Tests"
+#       pool:
+#         vmImage: "macOS-14"          # Xcode 15 pre-installed
+#       steps:
+#         - task: NodeTool@0
+#           inputs:
+#             versionSpec: "20.x"
+#
+#         - script: |
+#             npm install -g appium@$(APPIUM_VERSION)
+#             appium driver install xcuitest
+#             xcrun simctl create "iPhone 15" "iPhone 15" "iOS17.0"
+#             xcrun simctl boot "iPhone 15"
+#             nohup appium server --address 0.0.0.0 --port 4723 --base-path "/" &
+#             sleep 10
+#           displayName: "Setup iOS Simulator + Appium"
+#
+#         - task: Maven@4
+#           inputs:
+#             mavenPomFile: "pom.xml"
+#             goals: "test"
+#             options: "-Pios -Dcucumber.filter.tags='@smoke' -B"
+#           displayName: "Run iOS Smoke Tests"

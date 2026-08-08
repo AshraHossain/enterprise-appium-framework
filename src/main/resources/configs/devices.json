@@ -1,0 +1,68 @@
+{
+  "android": [
+    {
+      "deviceName": "Pixel_7_API_34",
+      "udid": "emulator-5554",
+      "platformVersion": "14.0",
+      "automationName": "UiAutomator2",
+      "appPackage": "com.wdiodemoapp",
+      "appActivity": "com.wdiodemoapp.MainActivity",
+      "noReset": false,
+      "fullReset": false,
+      "newCommandTimeout": 60,
+      "adbExecTimeout": 30000,
+      "uiautomator2ServerLaunchTimeout": 60000,
+      "uiautomator2ServerInstallTimeout": 60000,
+      "systemPort": 8200,
+      "chromeDriverPort": 9515
+    },
+    {
+      "deviceName": "Pixel_8_API_35",
+      "udid": "emulator-5556",
+      "platformVersion": "15.0",
+      "automationName": "UiAutomator2",
+      "appPackage": "com.wdiodemoapp",
+      "appActivity": "com.wdiodemoapp.MainActivity",
+      "noReset": false,
+      "fullReset": false,
+      "newCommandTimeout": 60,
+      "adbExecTimeout": 30000,
+      "uiautomator2ServerLaunchTimeout": 60000,
+      "uiautomator2ServerInstallTimeout": 60000,
+      "systemPort": 8201,
+      "chromeDriverPort": 9516
+    }
+  ],
+  "ios": [
+    {
+      "deviceName": "iPhone 15",
+      "udid": "auto",
+      "platformVersion": "17.0",
+      "automationName": "XCUITest",
+      "bundleId": "com.wdiodemoapp",
+      "noReset": false,
+      "fullReset": false,
+      "newCommandTimeout": 60,
+      "wdaLocalPort": 8100,
+      "wdaLaunchTimeout": 120000,
+      "wdaConnectionTimeout": 120000,
+      "useNewWDA": false,
+      "showXcodeLog": false
+    },
+    {
+      "deviceName": "iPhone 15 Pro",
+      "udid": "auto",
+      "platformVersion": "17.2",
+      "automationName": "XCUITest",
+      "bundleId": "com.wdiodemoapp",
+      "noReset": false,
+      "fullReset": false,
+      "newCommandTimeout": 60,
+      "wdaLocalPort": 8101,
+      "wdaLaunchTimeout": 120000,
+      "wdaConnectionTimeout": 120000,
+      "useNewWDA": false,
+      "showXcodeLog": false
+    }
+  ]
+}

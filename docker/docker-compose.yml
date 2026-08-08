@@ -1,0 +1,119 @@
+# =============================================================================
+# Enterprise Appium Framework — Docker Compose
+# =============================================================================
+# Services:
+#   appium-server  — Appium 9.3.0 server (Android only in Docker)
+#   test-runner    — Maven test executor (depends on appium-server)
+#   allure         — Allure report server (serves reports on port 5050)
+#
+# Usage:
+#   docker-compose up --build                       # Full run
+#   docker-compose up appium-server                 # Server only
+#   docker-compose run test-runner smoke            # Run smoke tests
+#   docker-compose up allure                        # View reports
+#
+# Real Android device: set ANDROID_SERIAL env var before running.
+# =============================================================================
+
+version: "3.9"
+
+services:
+
+  # ============================================================
+  # APPIUM SERVER
+  # ============================================================
+  appium-server:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: appium-framework:latest
+    container_name: appium-server
+    command: server
+    ports:
+      - "4723:4723"      # Appium server
+      - "8200:8200"      # UiAutomator2 system port (device 1)
+      - "8201:8201"      # UiAutomator2 system port (device 2)
+    environment:
+      - APPIUM_PORT=4723
+      - APPIUM_LOG_LEVEL=info
+      - ANDROID_SERIAL=${ANDROID_SERIAL:-}
+    volumes:
+      # Pass host ADB socket to container for real device access
+      - /dev/bus/usb:/dev/bus/usb
+      # Mount app files
+      - ../src/main/resources/apps:/app/src/main/resources/apps:ro
+    privileged: true                     # Required for USB device access
+    networks:
+      - appium-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4723/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  # ============================================================
+  # TEST RUNNER
+  # ============================================================
+  test-runner:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: appium-framework:latest
+    container_name: test-runner
+    command: ${TEST_COMMAND:-android}
+    depends_on:
+      appium-server:
+        condition: service_healthy
+    environment:
+      - APPIUM_PORT=4723
+      - PLATFORM=${PLATFORM:-android}
+      - CUCUMBER_TAGS=${CUCUMBER_TAGS:-@smoke}
+      - ANDROID_SERIAL=${ANDROID_SERIAL:-}
+    volumes:
+      # Mount reports out to host for viewing
+      - ../reports:/app/reports
+      - ../target:/app/target
+      # Mount config so it can be overridden without rebuild
+      - ../src/main/resources/configs:/app/src/main/resources/configs:ro
+    networks:
+      - appium-network
+    profiles:
+      - run-tests
+
+  # ============================================================
+  # ALLURE REPORT SERVER
+  # ============================================================
+  allure:
+    image: frankescobar/allure-docker-service:latest
+    container_name: allure-server
+    environment:
+      CHECK_RESULTS_EVERY_SECONDS: 3
+      KEEP_HISTORY: 1
+      KEEP_HISTORY_LATEST: 10
+    ports:
+      - "5050:5050"      # Allure UI: http://localhost:5050
+      - "5252:5252"      # Allure API
+    volumes:
+      - ../target/allure-results:/app/allure-results
+      - ../reports/allure:/app/default-reports
+    networks:
+      - appium-network
+    profiles:
+      - reporting
+
+# ============================================================
+# NETWORKS
+# ============================================================
+networks:
+  appium-network:
+    driver: bridge
+    name: appium-network
+
+# ============================================================
+# VOLUMES
+# ============================================================
+volumes:
+  maven-cache:
+    name: appium-maven-cache
